@@ -1,0 +1,23 @@
+From: conda-forge libgcrypt-feedstock
+Subject: [PATCH] Use SSIZE_T for ssize_t with MSVC
+
+On win64 long is 32 bits, so 	ypedef long ssize_t; is wrong and clashes
+with the usual MSVC idiom 	ypedef SSIZE_T ssize_t; (e.g. Wireshark's
+ws_posix_compat.h). Use SSIZE_T from basetsd.h; an identical repeated
+typedef is accepted by MSVC.
+---
+ src/gcrypt.h.in | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/gcrypt.h.in b/src/gcrypt.h.in
+--- a/src/gcrypt.h.in
++++ b/src/gcrypt.h.in
+@@ -36,6 +36,7 @@
+ #if defined _WIN32 || defined __WIN32__
+ # ifndef __GNUC__
+-  typedef long ssize_t;
++#  include <basetsd.h>
++  typedef SSIZE_T ssize_t;
+   typedef int  pid_t;
+ # endif /*!__GNUC__*/
+ #endif /*_WIN32*/

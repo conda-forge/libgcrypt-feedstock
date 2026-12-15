@@ -1,0 +1,271 @@
+schema_version: 1
+
+context:
+  version: "1.12.2"
+
+recipe:
+  name: libgcrypt-split
+  version: ${{ version }}
+
+source:
+  url: https://mirrors.dotsrc.org/gcrypt/libgcrypt/libgcrypt-${{ version }}.tar.bz2
+  sha256: 7ce33c2492221a0436f96a8500215e9f3e3dcb5fd26a757cd415e7a843babd5e
+  patches:
+    - if: win
+      then:
+        # MSVC: typedef ssize_t as SSIZE_T (64-bit) instead of long (32-bit)
+        - 0001-Use-SSIZE_T-for-ssize_t-with-MSVC.patch
+
+build:
+  number: 4
+  # win-64 is built with the MinGW-w64 toolchain, which cannot target win-arm64.
+  skip: target_platform == "win-arm64"
+
+outputs:
+  - staging:
+      name: libgcrypt-build
+    build:
+      script: build
+    requirements:
+      build:
+        - if: unix
+          then:
+            - autoconf 2.71.*
+            - automake
+            - make
+            - ${{ compiler('c') }}
+            - ${{ stdlib('c') }}
+        - if: win
+          then:
+            - ${{ stdlib('m2w64_c') }}
+            - ${{ compiler('m2w64_c') }}
+            - m2-make
+            - m2-base
+            - m2-diffutils
+            - gendef
+      host:
+        - libgpg-error
+
+  - package:
+      name: libgcrypt
+    requirements:
+      run:
+        - ${{ pin_subpackage('libgcrypt-lib', exact=true) }}
+        - ${{ pin_subpackage('libgcrypt-tools', exact=true) }}
+        - ${{ pin_subpackage('libgcrypt-devel', exact=true) }}
+      run_exports:
+        - ${{ pin_subpackage('libgcrypt-lib') }}
+    tests:
+      - if: unix
+        then:
+          script:
+            - test -f ${PREFIX}/bin/dumpsexp
+            - test -f ${PREFIX}/bin/hmac256
+            - test -f ${PREFIX}/bin/mpicalc
+            - test -f ${PREFIX}/include/gcrypt.h
+            - if: osx
+              then: test -f ${PREFIX}/lib/libgcrypt.20${SHLIB_EXT}
+            - if: linux
+              then: test -f ${PREFIX}/lib/libgcrypt${SHLIB_EXT}.20
+            - test -f ${PREFIX}/lib/pkgconfig/libgcrypt.pc
+            - test -f ${PREFIX}/share/aclocal/libgcrypt.m4
+            - test -f ${PREFIX}/share/info/gcrypt.info
+            - test -f ${PREFIX}/share/info/gcrypt.info-1
+            - test -f ${PREFIX}/share/info/gcrypt.info-2
+      - if: win
+        then:
+          script:
+            - if not exist %LIBRARY_BIN%\dumpsexp.exe exit 1
+            - if not exist %LIBRARY_BIN%\hmac256.exe exit 1
+            - if not exist %LIBRARY_BIN%\mpicalc.exe exit 1
+            - if not exist %LIBRARY_BIN%\libgcrypt-20.dll exit 1
+            - if not exist %LIBRARY_INC%\gcrypt.h exit 1
+            - if not exist %LIBRARY_LIB%\gcrypt.lib exit 1
+            - if not exist %LIBRARY_LIB%\pkgconfig\libgcrypt.pc exit 1
+            - hmac256 --version
+    about:
+      license: LGPL-2.1-or-later AND GPL-2.0-or-later
+      license_file:
+        - COPYING.LIB
+        - COPYING
+        - LICENSES
+
+  - package:
+      name: libgcrypt-tools
+    inherit: libgcrypt-build
+    build:
+      files:
+        - if: unix
+          then:
+            - bin/dumpsexp
+            - bin/hmac256
+            - bin/mpicalc
+        - if: win
+          then:
+            - Library/bin/dumpsexp.exe
+            - Library/bin/hmac256.exe
+            - Library/bin/mpicalc.exe
+    requirements:
+      host:
+        - ${{ pin_subpackage('libgcrypt-lib', exact=true) }}
+      run:
+        - ${{ pin_subpackage('libgcrypt-lib', exact=true) }}
+    tests:
+      - if: unix
+        then:
+          script:
+            - test -f ${PREFIX}/bin/dumpsexp
+            - test -f ${PREFIX}/bin/hmac256
+            - test -f ${PREFIX}/bin/mpicalc
+      - if: win
+        then:
+          package_contents:
+            files:
+              exists:
+                - Library/bin/dumpsexp.exe
+                - Library/bin/hmac256.exe
+                - Library/bin/mpicalc.exe
+    about:
+      license: GPL-2.0-or-later
+      license_file:
+        - COPYING
+        - LICENSES
+
+  - package:
+      name: libgcrypt-lib
+    inherit: libgcrypt-build
+    build:
+      files:
+        - if: unix
+          then:
+            - lib/libgcrypt.so.*
+            - lib/libgcrypt.*.dylib
+        - if: win
+          then:
+            - Library/bin/libgcrypt-20.dll
+        - ${{ "Library/" if win else "" }}lib/pkgconfig/libgcrypt.pc
+    requirements:
+      run_exports:
+        - ${{ pin_subpackage('libgcrypt-lib') }}
+    tests:
+      - if: unix
+        then:
+          script:
+            - test ! -f ${PREFIX}/bin/dumpsexp
+            - test ! -f ${PREFIX}/bin/hmac256
+            - test ! -f ${PREFIX}/bin/mpicalc
+            - if: osx
+              then: test -f ${PREFIX}/lib/libgcrypt.20${SHLIB_EXT}
+            - if: linux
+              then: test -f ${PREFIX}/lib/libgcrypt${SHLIB_EXT}.20
+      - if: win
+        then:
+          package_contents:
+            files:
+              exists:
+                - Library/bin/libgcrypt-20.dll
+                - Library/lib/pkgconfig/libgcrypt.pc
+              not_exists:
+                - Library/bin/dumpsexp.exe
+                - Library/bin/hmac256.exe
+                - Library/bin/mpicalc.exe
+                - Library/lib/gcrypt.lib
+    about:
+      license: LGPL-2.1-or-later
+      license_file:
+        - COPYING.LIB
+        - LICENSES
+
+  - package:
+      name: libgcrypt-devel
+    inherit: libgcrypt-build
+    build:
+      files:
+        include:
+          - "**"
+        exclude:
+          # libgcrypt-tools
+          - ${{ "Library/" if win else "" }}bin/dumpsexp${{ ".exe" if win else "" }}
+          - ${{ "Library/" if win else "" }}bin/hmac256${{ ".exe" if win else "" }}
+          - ${{ "Library/" if win else "" }}bin/mpicalc${{ ".exe" if win else "" }}
+          # libgcrypt-lib
+          - lib/libgcrypt.so.*
+          - lib/libgcrypt.*.dylib
+          - Library/bin/libgcrypt-20.dll
+          - ${{ "Library/" if win else "" }}lib/pkgconfig/libgcrypt.pc
+    requirements:
+      run:
+        - ${{ pin_subpackage('libgcrypt-lib', exact=true) }}
+      run_exports:
+        - ${{ pin_subpackage('libgcrypt-lib') }}
+    tests:
+      - if: unix
+        then:
+          script:
+            - test ! -f ${PREFIX}/bin/dumpsexp
+            - test ! -f ${PREFIX}/bin/hmac256
+            - test ! -f ${PREFIX}/bin/mpicalc
+            - test -f ${PREFIX}/include/gcrypt.h
+            - if: osx
+              then: test -f ${PREFIX}/lib/libgcrypt.20${SHLIB_EXT}
+            - if: linux
+              then: test -f ${PREFIX}/lib/libgcrypt${SHLIB_EXT}.20
+            - test -f ${PREFIX}/lib/pkgconfig/libgcrypt.pc
+            - test -f ${PREFIX}/share/aclocal/libgcrypt.m4
+            - test -f ${PREFIX}/share/info/gcrypt.info
+            - test -f ${PREFIX}/share/info/gcrypt.info-1
+            - test -f ${PREFIX}/share/info/gcrypt.info-2
+      - if: win
+        then:
+          package_contents:
+            include:
+              - gcrypt.h
+            files:
+              exists:
+                - Library/bin/libgcrypt-config
+                - Library/lib/libgcrypt.dll.a
+                - Library/lib/gcrypt.lib
+                - Library/share/aclocal/libgcrypt.m4
+                - Library/share/info/gcrypt.info
+              not_exists:
+                - Library/bin/dumpsexp.exe
+                - Library/bin/hmac256.exe
+                - Library/bin/mpicalc.exe
+      - if: win
+        then:
+          files:
+            recipe:
+              - test.c
+          requirements:
+            build:
+              - ${{ compiler('c') }}
+              - ${{ stdlib('c') }}
+          script:
+            - cl test.c /I%LIBRARY_INC% %LIBRARY_LIB%\gcrypt.lib %LIBRARY_LIB%\gpg-error.lib /Fe:test.exe
+            - test.exe
+            # Give Windows time to release the executable before rattler-build removes the test directory.
+            - ping 127.0.0.1 -n 3 > nul
+            - del /F /Q test.exe test.obj
+    about:
+      license: LGPL-2.1-or-later
+      license_file:
+        - COPYING.LIB
+        - LICENSES
+
+about:
+  homepage: https://gnupg.org/software/index.html
+  repository: https://dev.gnupg.org/source/libgcrypt/
+  license: LGPL-2.1-or-later AND GPL-2.0-or-later
+  license_file:
+    - COPYING.LIB
+    - COPYING
+    - LICENSES
+  summary: a general purpose cryptographic library originally based on code from GnuPG.
+
+extra:
+  recipe-maintainers:
+    - martindurant
+    - mariusvniekerk
+    - mbargull
+    - xhochy
+    - luhenry
